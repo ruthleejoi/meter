@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Moving Energy Meter — RED (10s)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Press Start 2P -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at 50% 18%, #2a1215 0%, #0d0f17 65%, #05070c 100%);
+            color: #f8fafc;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Subtle pixel-art watermark */
+        .pixel-watermark {
+            font-family: 'Press Start 2P', monospace;
+            font-size: 9px;
+            letter-spacing: 0.08em;
+            text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.85);
+            user-select: none;
+            pointer-events: none;
+        }
+
+        /* Custom range slider */
+        input[type="range"].energy-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.14);
+            height: 8px;
+            border-radius: 9999px;
+            outline: none;
+        }
+
+        input[type="range"].energy-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #f8fafc;
+            cursor: pointer;
+            box-shadow: 0 0 12px rgba(255, 255, 255, 0.5);
+            border: 2px solid #0f172a;
+        }
+
+        input[type="range"].energy-slider::-moz-range-thumb {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #f8fafc;
+            cursor: pointer;
+            box-shadow: 0 0 12px rgba(255, 255, 255, 0.5);
+            border: 2px solid #0f172a;
+        }
+
+        /* Red pulsing glow animation when landed */
+        @keyframes landedRedPulse {
+            0% {
+                transform: scale(1);
+                box-shadow: inset 0 4px 24px rgba(0, 0, 0, 0.85), 0 0 20px rgba(239, 68, 68, 0.35);
+            }
+            50% {
+                transform: scale(1.022);
+                box-shadow: inset 0 4px 24px rgba(0, 0, 0, 0.85), 0 0 45px rgba(239, 68, 68, 0.75);
+            }
+            100% {
+                transform: scale(1);
+                box-shadow: inset 0 4px 24px rgba(0, 0, 0, 0.85), 0 0 20px rgba(239, 68, 68, 0.35);
+            }
+        }
+
+        .animate-landed-red {
+            animation: landedRedPulse 1.3s ease-in-out infinite;
+            border-color: rgba(239, 68, 68, 0.85) !important;
+        }
+
+        /* Flashing green victory strobe for E (100%) */
+        @keyframes greenVictoryStrobe {
+            0%, 100% {
+                filter: brightness(1.15);
+                box-shadow: 0 0 20px rgba(16, 185, 129, 0.85), 0 0 40px rgba(52, 211, 153, 0.55);
+                background-color: #10b981;
+            }
+            50% {
+                filter: brightness(1.65);
+                box-shadow: 0 0 34px rgba(110, 231, 183, 1), 0 0 60px rgba(16, 185, 129, 0.95);
+                background-color: #6ee7b7;
+            }
+        }
+
+        @keyframes greenHousingFlash {
+            0%, 100% {
+                border-color: #10b981;
+                box-shadow: inset 0 4px 24px rgba(0, 0, 0, 0.8), 0 0 35px rgba(16, 185, 129, 0.65);
+            }
+            50% {
+                border-color: #a7f3d0;
+                box-shadow: inset 0 4px 24px rgba(0, 0, 0, 0.6), 0 0 70px rgba(52, 211, 153, 1);
+            }
+        }
+
+        .animate-green-strobe .meter-segment.active {
+            animation: greenVictoryStrobe 0.36s ease-in-out infinite;
+        }
+
+        .animate-green-strobe {
+            animation: greenHousingFlash 0.36s ease-in-out infinite !important;
+        }
+
+        .meter-segment {
+            transition: opacity 0.08s ease, transform 0.08s ease, box-shadow 0.08s ease, filter 0.08s ease;
+        }
+
+        .meter-segment.active {
+            opacity: 1;
+            transform: scaleY(1.015);
+            filter: brightness(1.18);
+        }
+
+        .meter-segment.inactive {
+            opacity: 0.14;
+            transform: scaleY(1);
+            filter: brightness(0.6);
+        }
+
+        .meter-needle {
+            transition: box-shadow 0.15s ease, left 0.08s ease;
+        }
+
+        .meter-segment.inactive {
+            opacity: 0.14;
+            transform: scaleX(1);
+            filter: brightness(0.6);
+        }
+
+        .meter-needle {
+            transition: box-shadow 0.15s ease;
+        }
+
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.74);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+        }
+    </style>
+</head>
+<body class="flex flex-col justify-between antialiased selection:bg-red-500/30">
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed top-4 right-4 z-50 hidden max-w-sm rounded-2xl border border-slate-700/80 bg-slate-900/95 px-4 py-3 text-sm font-medium text-slate-100 shadow-2xl backdrop-blur-md">
+        <div class="flex items-center gap-2.5">
+            <span id="toast-dot" class="h-2.5 w-2.5 rounded-full bg-red-500"></span>
+            <span id="toast-message">Ready</span>
+        </div>
+    </div>
+
+    <main class="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:py-8">
+
+        <!-- Header -->
+        <header class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+            <div>
+                <h1 class="text-2xl font-black tracking-tight text-white sm:text-4xl">
+                    Moving <span class="bg-gradient-to-r from-red-500 via-orange-400 to-yellow-300 bg-clip-text text-transparent">Energy Meter</span>
+                </h1>
+                <p class="mt-1 text-sm text-slate-400">
+                    7-second live noise challenge — automatically locks on target reading.
+                </p>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <!-- Countdown Pill -->
+                <div class="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/90 px-4 py-2 text-xs font-extrabold uppercase tracking-wider shadow-inner">
+                    <span class="text-slate-400">Timer:</span>
+                    <span id="countdown-badge" class="font-mono text-sm text-amber-300">7.0s</span>
+                </div>
+
+                <!-- Live Mode Badge -->
+                <div class="flex items-center gap-2 rounded-full border border-slate-700/70 bg-slate-900/80 px-3.5 py-2 text-xs font-bold uppercase tracking-wider">
+                    <span id="mode-indicator-dot" class="h-2.5 w-2.5 animate-pulse rounded-full bg-amber-400"></span>
+                    <span id="mode-indicator-text" class="text-slate-200">Demo</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Workspace Grid -->
+        <div class="grid flex-1 grid-cols-1 gap-6 lg:grid-cols-12">
+
+            <!-- LEFT: Vertical Energy Meter -->
+            <section class="glass-panel relative flex flex-col items-center justify-between gap-6 rounded-3xl p-5 shadow-2xl sm:p-8 lg:col-span-7">
+
+                <!-- Top Readout -->
+                <div class="flex w-full flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
+                    <div class="flex items-baseline gap-3">
+                        <span id="energy-percent" class="text-5xl font-black tabular-nums tracking-tight text-white sm:text-6xl">
+                            0%
+                        </span>
+                        <span id="energy-label" class="rounded-full bg-slate-700/40 px-3.5 py-1 text-sm font-extrabold uppercase tracking-wider text-slate-300 ring-1 ring-slate-600/50 sm:text-base">
+                            Ready
+                        </span>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[11px] font-bold uppercase tracking-widest text-slate-400">Status</div>
+                        <div id="meter-state-text" class="text-sm font-black uppercase text-slate-300">Press Start</div>
+                    </div>
+                </div>
+
+                <!-- Meter Housing + Labels + Frequency Canvas -->
+                <div class="flex w-full flex-1 flex-col items-center justify-center gap-5">
+
+                    <!-- Horizontal Landscape Battery Meter Housing -->
+                    <div id="meter-housing" class="relative flex h-24 w-full max-w-2xl items-center justify-between gap-1.5 rounded-3xl border-2 border-slate-700/80 bg-slate-950/90 p-3 shadow-[inset_0_4px_24px_rgba(0,0,0,0.85)] sm:h-28">
+                        <div id="segments-container" class="flex h-full w-full flex-row gap-1.5"></div>
+                        <div id="meter-needle" class="meter-needle pointer-events-none absolute -top-2 -bottom-2 w-1.5 rounded-full bg-white shadow-[0_0_16px_rgba(255,255,255,0.95)]" style="left: 0%;"></div>
+                    </div>
+
+                    <!-- Level Labels aligned horizontally from Lowest (20%) to Full (100%) -->
+                    <div class="flex w-full max-w-2xl items-center justify-between px-1 text-[10px] font-extrabold uppercase tracking-wider sm:text-xs">
+                        <div class="flex flex-col items-start gap-1 text-red-500">
+                            <span class="h-2.5 w-2.5 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></span>
+                            <span>Lowest (20%)</span>
+                        </div>
+                        <div class="flex flex-col items-center gap-1 text-orange-400">
+                            <span class="h-2.5 w-2.5 rounded-full bg-orange-400 shadow-[0_0_8px_#fb923c]"></span>
+                            <span>Low-Mid (40%)</span>
+                        </div>
+                        <div class="flex flex-col items-center gap-1 text-yellow-300">
+                            <span class="h-2.5 w-2.5 rounded-full bg-yellow-300 shadow-[0_0_8px_#fde047]"></span>
+                            <span>Medium (60%)</span>
+                        </div>
+                        <div class="flex flex-col items-center gap-1 text-lime-400">
+                            <span class="h-2.5 w-2.5 rounded-full bg-lime-400 shadow-[0_0_8px_#a3e635]"></span>
+                            <span>High (80%)</span>
+                        </div>
+                        <div class="flex flex-col items-end gap-1 text-emerald-400">
+                            <span class="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+                            <span>Full (100%)</span>
+                        </div>
+                    </div>
+
+                    <!-- Live Frequency Visualizer (Landscape Strip) -->
+                    <div class="flex w-full max-w-2xl flex-col gap-1.5 rounded-2xl border border-slate-800/80 bg-slate-950/60 p-3">
+                        <div class="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                            Freq Bands
+                        </div>
+                        <canvas id="freq-canvas" class="h-16 w-full rounded-lg sm:h-20"></canvas>
+                    </div>
+                </div>
+
+                <!-- Mobile Level Legend -->
+                <div class="w-full">
+                    <div class="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        <span>Session Progress</span>
+                        <span id="progress-text">0%</span>
+                    </div>
+                    <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+                        <div id="countdown-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-emerald-400 via-yellow-300 to-red-500 transition-[width] duration-75"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- RIGHT: Controls -->
+            <aside class="flex flex-col gap-5 lg:col-span-5">
+
+                <!-- Start / Restart Card -->
+                <div class="glass-panel rounded-3xl p-5 shadow-xl sm:p-6">
+                    <h2 class="mb-3 text-sm font-extrabold uppercase tracking-wider text-slate-200">
+                        1. Run 7-Second Meter
+                    </h2>
+                    <p class="mb-4 text-xs leading-relaxed text-slate-400">
+                        Press <strong class="text-white">Start</strong> or pick <strong class="text-red-400">A–E</strong> to begin the 7-second live sound bounce and land on your chosen level.
+                    </p>
+
+                    <div id="abcde-buttons" class="mb-4 grid grid-cols-5 gap-2">
+                        <button type="button" data-letter="A" class="abcde-btn rounded-2xl border border-slate-600/80 bg-slate-900/80 py-2.5 text-base font-black text-red-500 transition hover:border-red-500/70 hover:bg-red-500/15 active:scale-95">A</button>
+                        <button type="button" data-letter="B" class="abcde-btn rounded-2xl border border-slate-600/80 bg-slate-900/80 py-2.5 text-base font-black text-red-500 transition hover:border-orange-500/70 hover:bg-orange-500/15 active:scale-95">B</button>
+                        <button type="button" data-letter="C" class="abcde-btn rounded-2xl border border-slate-600/80 bg-slate-900/80 py-2.5 text-base font-black text-red-500 transition hover:border-yellow-400/70 hover:bg-yellow-400/15 active:scale-95">C</button>
+                        <button type="button" data-letter="D" class="abcde-btn rounded-2xl border border-slate-600/80 bg-slate-900/80 py-2.5 text-base font-black text-red-500 transition hover:border-lime-400/70 hover:bg-lime-400/15 active:scale-95">D</button>
+                        <button type="button" data-letter="E" class="abcde-btn rounded-2xl border border-slate-600/80 bg-slate-900/80 py-2.5 text-base font-black text-red-500 transition hover:border-emerald-400/70 hover:bg-emerald-500/15 active:scale-95">E</button>
+                    </div>
+
+                    <div class="flex flex-col gap-3 sm:flex-row">
+                        <button id="btn-start" type="button" class="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-red-500 via-orange-500 to-amber-500 px-5 py-4 text-base font-black uppercase tracking-wider text-white shadow-lg shadow-red-500/30 transition hover:brightness-110 active:scale-[0.97]">
+                            <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
+                                <path d="M8 5v14l11-7z"/>
+                            </svg>
+                            <span>Start</span>
+                        </button>
+
+                        <button id="btn-reset" type="button" class="flex items-center justify-center gap-2 rounded-2xl border border-slate-600/80 bg-slate-800/85 px-5 py-4 text-sm font-extrabold uppercase tracking-wider text-slate-200 transition hover:bg-slate-700/85 active:scale-[0.97]">
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                            </svg>
+                            <span>Reset / Restart</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Sound Source Card -->
+                <div class="glass-panel rounded-3xl p-5 shadow-xl sm:p-6">
+                    <div class="mb-4 flex items-center justify-between">
+                        <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-200">
+                            2. Audio Input
+                        </h2>
+                        <span id="db-readout" class="rounded-lg bg-slate-800/90 px-2.5 py-1 text-xs font-mono font-semibold text-slate-300">
+                            Demo Mode
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <button id="btn-mic-toggle" type="button" class="flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-[0.98]">
+                            <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/>
+                            </svg>
+                            <span id="btn-mic-text">Enable Mic</span>
+                        </button>
+
+                        <button id="btn-demo-toggle" type="button" class="flex items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/20 px-4 py-3.5 text-sm font-extrabold text-amber-200 transition hover:bg-amber-500/30 active:scale-[0.98]">
+                            <span>Demo Mode</span>
+                        </button>
+                    </div>
+
+                    <!-- Sensitivity Slider -->
+                    <div class="mt-5">
+                        <div class="mb-2 flex items-center justify-between text-xs font-bold">
+                            <label for="sensitivity-slider" class="uppercase tracking-wider text-slate-300">Mic Sensitivity</label>
+                            <span id="sensitivity-value" class="font-mono text-amber-300">1.8x</span>
+                        </div>
+                        <input id="sensitivity-slider" type="range" min="0.5" max="4.0" step="0.1" value="1.8" class="energy-slider w-full">
+                    </div>
+                </div>
+
+                <!-- Final Result Card (lights up prominently when landed) -->
+                <div id="result-card" class="glass-panel rounded-3xl p-5 text-center shadow-xl sm:p-6">
+                    <div class="text-[11px] font-bold uppercase tracking-widest text-slate-400">Final Energy Reading</div>
+                    <div id="result-text" class="mt-2 text-3xl font-black uppercase tracking-wider text-slate-500 sm:text-4xl">
+                        Waiting...
+                    </div>
+                    <p id="result-subtext" class="mt-1 text-xs text-slate-400">
+                        Will reveal after the 7-second timer completes.
+                    </p>
+                </div>
+
+            </aside>
+        </div>
+    </main>
+
+    <!-- Subtle pixel-art watermark seal -->
+    <div class="fixed bottom-3 left-3 z-40">
+        <span class="pixel-watermark text-slate-500/45">© RJMP</span>
+    </div>
+
+    <script>
+        (function () {
+            'use strict';
+
+            // -----------------------------
+            // Constants & Targets
+            // -----------------------------
+            const TOTAL_SEGMENTS = 20;
+            const COUNTDOWN_DURATION_MS = 7000; // 7 seconds
+            const LANDING_DURATION_MS = 1500;   // ~1.5s smooth deceleration
+
+            const ABCDE_TARGETS = {
+                A: { percent: 20, label: 'RED',          flashing: false },
+                B: { percent: 40, label: 'ORANGE',       flashing: false },
+                C: { percent: 60, label: 'YELLOW',       flashing: false },
+                D: { percent: 80, label: 'YELLOW-GREEN', flashing: false },
+                E: { percent: 100, label: 'GREEN',       flashing: true  }
+            };
+
+            let activeLetter = 'A';
+            let lockedTargetPercent = ABCDE_TARGETS.A.percent;
+
+            // Exact percentage stops aligned with each color tier & dot:
+            // <= 20%: Lowest (stops at Red dot = 20%)
+            // <= 40%: Low-Mid (stops at Orange dot = 40%)
+            // <= 60%: Medium (stops at Yellow dot = 60%)
+            // <= 80%: High (stops at Yellow-Green dot = 80%)
+            // > 80%: Full Energy (covers all dot levels up to 100%)
+            const LEVEL_COLORS = [
+                { id: 'red',         label: 'RED',          min: 0,  max: 20,  hex: '#ef4444', glow: 'rgba(239, 68, 68, 0.75)',  badgeClass: 'bg-red-500/25 text-red-300 ring-red-500/60' },
+                { id: 'orange',      label: 'Orange',       min: 21, max: 40,  hex: '#f97316', glow: 'rgba(249, 115, 22, 0.7)',  badgeClass: 'bg-orange-500/20 text-orange-300 ring-orange-500/40' },
+                { id: 'yellow',      label: 'Yellow',       min: 41, max: 60,  hex: '#facc15', glow: 'rgba(250, 204, 21, 0.7)',  badgeClass: 'bg-yellow-400/20 text-yellow-200 ring-yellow-400/40' },
+                { id: 'yellowgreen', label: 'Yellow-Green', min: 61, max: 80,  hex: '#a3e635', glow: 'rgba(163, 230, 53, 0.7)',  badgeClass: 'bg-lime-400/20 text-lime-200 ring-lime-400/40' },
+                { id: 'green',       label: 'Full Energy',  min: 81, max: 101, hex: '#10b981', glow: 'rgba(16, 185, 129, 0.8)',  badgeClass: 'bg-emerald-500/20 text-emerald-300 ring-emerald-400/50' }
+            ];
+
+            function getColorInfoForPercent(pct) {
+                const clamped = Math.max(0, Math.min(100, pct));
+                for (let i = 0; i < LEVEL_COLORS.length; i++) {
+                    if (clamped >= LEVEL_COLORS[i].min && clamped <= LEVEL_COLORS[i].max) {
+                        return LEVEL_COLORS[i];
+                    }
+                }
+                return LEVEL_COLORS[LEVEL_COLORS.length - 1];
+            }
+
+            // -----------------------------
+            // DOM References
+            // -----------------------------
+            const segmentsContainer = document.getElementById('segments-container');
+            const meterHousing = document.getElementById('meter-housing');
+            const meterNeedle = document.getElementById('meter-needle');
+            const energyPercentEl = document.getElementById('energy-percent');
+            const energyLabelEl = document.getElementById('energy-label');
+            const meterStateTextEl = document.getElementById('meter-state-text');
+            const countdownBadgeEl = document.getElementById('countdown-badge');
+            const countdownBarEl = document.getElementById('countdown-bar');
+            const progressTextEl = document.getElementById('progress-text');
+
+            const modeDotEl = document.getElementById('mode-indicator-dot');
+            const modeTextEl = document.getElementById('mode-indicator-text');
+            const dbReadoutEl = document.getElementById('db-readout');
+
+            const btnStart = document.getElementById('btn-start');
+            const btnReset = document.getElementById('btn-reset');
+            const btnMicToggle = document.getElementById('btn-mic-toggle');
+            const btnMicText = document.getElementById('btn-mic-text');
+            const btnDemoToggle = document.getElementById('btn-demo-toggle');
+            const sensitivitySlider = document.getElementById('sensitivity-slider');
+            const sensitivityValueEl = document.getElementById('sensitivity-value');
+            const abcdeButtons = Array.from(document.querySelectorAll('.abcde-btn'));
+
+            const resultTextEl = document.getElementById('result-text');
+            const resultSubtextEl = document.getElementById('result-subtext');
+            const resultCardEl = document.getElementById('result-card');
+
+            const freqCanvas = document.getElementById('freq-canvas');
+            const freqCtx = freqCanvas.getContext('2d');
+
+            const toastEl = document.getElementById('toast');
+            const toastDotEl = document.getElementById('toast-dot');
+            const toastMessageEl = document.getElementById('toast-message');
+
+            // -----------------------------
+            // Build 20 Segments (Red 1-4 -> Green 17-20)
+            // -----------------------------
+            const segmentEls = [];
+            for (let i = 0; i < TOTAL_SEGMENTS; i++) {
+                const seg = document.createElement('div');
+                let colorInfo;
+                if (i < 4) colorInfo = LEVEL_COLORS[0];       // Red (segments 1-4)
+                else if (i < 8) colorInfo = LEVEL_COLORS[1];  // Orange (segments 5-8)
+                else if (i < 12) colorInfo = LEVEL_COLORS[2]; // Yellow (segments 9-12)
+                else if (i < 16) colorInfo = LEVEL_COLORS[3]; // Yellow-Green (segments 13-16)
+                else colorInfo = LEVEL_COLORS[4];             // Green (segments 17-20)
+
+                seg.className = 'meter-segment inactive h-full flex-1 rounded-lg';
+                seg.style.backgroundColor = colorInfo.hex;
+                seg.dataset.colorGlow = colorInfo.glow;
+
+                segmentsContainer.appendChild(seg);
+                segmentEls.push(seg);
+            }
+
+            // -----------------------------
+            // App State
+            // -----------------------------
+            let state = 'IDLE'; // 'IDLE' | 'RUNNING' | 'LANDING' | 'LANDED'
+            let currentLevel = 0;
+            let targetLiveLevel = 0;
+            let runStartTime = 0;
+            let landingStartTime = 0;
+            let landingStartLevel = 0;
+
+            let isMicActive = false;
+            let sensitivity = 1.8;
+            let audioCtx = null;
+            let analyser = null;
+            let micStream = null;
+            let dataArray = null;
+            let demoTime = 0;
+            let toastTimer = null;
+
+            const NUM_FREQ_BARS = 16;
+            const freqBars = new Array(NUM_FREQ_BARS).fill(0.08);
+
+            // -----------------------------
+            // Helpers & Audio Chime
+            // -----------------------------
+            function showToast(message, color = '#ef4444') {
+                toastMessageEl.textContent = message;
+                toastDotEl.style.backgroundColor = color;
+                toastEl.classList.remove('hidden');
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+            }
+
+            function ensureAudioContext() {
+                if (!audioCtx) {
+                    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContextClass) audioCtx = new AudioContextClass();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume().catch(() => {});
+                }
+            }
+
+            function playLandedChime() {
+                try {
+                    ensureAudioContext();
+                    if (!audioCtx) return;
+
+                    const now = audioCtx.currentTime;
+                    const freqs = activeLetter === 'E'
+                        ? [523.25, 659.25, 783.99, 1046.5]
+                        : [220, 196, 164.81, 220];
+
+                    freqs.forEach((f, idx) => {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.type = idx === freqs.length - 1 ? 'triangle' : 'sine';
+                        osc.frequency.setValueAtTime(f, now + idx * 0.1);
+
+                        gain.gain.setValueAtTime(0.001, now + idx * 0.1);
+                        gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.1 + 0.03);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.1 + 0.65);
+
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        osc.start(now + idx * 0.1);
+                        osc.stop(now + idx * 0.1 + 0.7);
+                    });
+                } catch (e) {}
+            }
+
+            // -----------------------------
+            // Microphone Management
+            // -----------------------------
+            async function startMicrophone() {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    showToast('Mic not supported — using Demo Mode', '#f59e0b');
+                    enableDemoMode();
+                    return;
+                }
+                try {
+                    ensureAudioContext();
+                    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    const source = audioCtx.createMediaStreamSource(micStream);
+                    analyser = audioCtx.createAnalyser();
+                    analyser.fftSize = 256;
+                    analyser.smoothingTimeConstant = 0.72;
+                    source.connect(analyser);
+                    dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+                    isMicActive = true;
+                    updateModeUI();
+                    showToast('Microphone active!', '#10b981');
+                } catch (err) {
+                    showToast('Mic permission denied — Demo Mode active', '#f59e0b');
+                    enableDemoMode();
+                }
+            }
+
+            function stopMicrophone() {
+                if (micStream) {
+                    micStream.getTracks().forEach(t => t.stop());
+                    micStream = null;
+                }
+                isMicActive = false;
+                analyser = null;
+                dataArray = null;
+            }
+
+            function enableDemoMode() {
+                stopMicrophone();
+                updateModeUI();
+            }
+
+            function updateModeUI() {
+                if (isMicActive) {
+                    btnMicText.textContent = 'Stop Mic';
+                    btnMicToggle.className = 'flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-red-500 to-rose-500 px-4 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-red-500/20 transition hover:brightness-110 active:scale-[0.98]';
+                    modeDotEl.className = 'h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400';
+                    modeTextEl.textContent = 'Live Mic';
+                    dbReadoutEl.textContent = 'Live Mic';
+                } else {
+                    btnMicText.textContent = 'Enable Mic';
+                    btnMicToggle.className = 'flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-[0.98]';
+                    modeDotEl.className = 'h-2.5 w-2.5 animate-pulse rounded-full bg-amber-400';
+                    modeTextEl.textContent = 'Demo';
+                    dbReadoutEl.textContent = 'Demo Mode';
+                }
+            }
+
+            // -----------------------------
+            // ABCDE Target Selection & Session Controls
+            // -----------------------------
+            function selectLetterTarget(letter, startImmediately = false) {
+                const cfg = ABCDE_TARGETS[letter];
+                if (!cfg) return;
+
+                activeLetter = letter;
+                lockedTargetPercent = cfg.percent;
+
+                abcdeButtons.forEach((btn) => {
+                    const isSelected = btn.dataset.letter === letter;
+                    btn.classList.toggle('ring-2', isSelected);
+                    btn.classList.toggle('ring-red-400', isSelected);
+                    btn.classList.toggle('bg-red-500/20', isSelected);
+                });
+
+                if (startImmediately) {
+                    startSession();
+                } else if (state === 'LANDED' || state === 'RUNNING' || state === 'LANDING') {
+                    meterHousing.classList.remove('animate-landed-red', 'animate-green-strobe');
+                    state = 'LANDING';
+                    landingStartTime = performance.now();
+                    landingStartLevel = currentLevel;
+                    meterStateTextEl.textContent = 'LOCKING...';
+                    meterStateTextEl.className = 'text-sm font-black uppercase text-red-400';
+                }
+            }
+
+            function startSession() {
+                ensureAudioContext();
+                meterHousing.classList.remove('animate-landed-red', 'animate-green-strobe');
+                resultCardEl.classList.remove('border-red-500/70', 'bg-red-950/40');
+                resultTextEl.textContent = 'Measuring...';
+                resultTextEl.className = 'mt-2 text-3xl font-black uppercase tracking-wider text-amber-300 sm:text-4xl';
+                resultSubtextEl.textContent = 'Reacting to live sound & frequencies...';
+
+                state = 'RUNNING';
+                runStartTime = performance.now();
+                meterStateTextEl.textContent = 'LIVE BOUNCE';
+                meterStateTextEl.className = 'text-sm font-black uppercase text-emerald-400';
+                btnStart.disabled = true;
+                btnStart.classList.add('opacity-50', 'cursor-not-allowed');
+            }
+
+            function resetSession() {
+                state = 'IDLE';
+                currentLevel = 0;
+                meterHousing.classList.remove('animate-landed-red', 'animate-green-strobe');
+                countdownBadgeEl.textContent = '7.0s';
+                countdownBarEl.style.width = '0%';
+                progressTextEl.textContent = '0%';
+
+                meterStateTextEl.textContent = 'Press Start';
+                meterStateTextEl.className = 'text-sm font-black uppercase text-slate-300';
+
+                resultCardEl.classList.remove('border-red-500/70', 'bg-red-950/40');
+                resultTextEl.textContent = 'Waiting...';
+                resultTextEl.className = 'mt-2 text-3xl font-black uppercase tracking-wider text-slate-500 sm:text-4xl';
+                resultSubtextEl.textContent = 'Will reveal after the 7-second timer completes.';
+
+                btnStart.disabled = false;
+                btnStart.classList.remove('opacity-50', 'cursor-not-allowed');
+                renderMeter(0);
+            }
+
+            // -----------------------------
+            // Canvas & Rendering
+            // -----------------------------
+            function resizeCanvas() {
+                const rect = freqCanvas.getBoundingClientRect();
+                const dpr = window.devicePixelRatio || 1;
+                freqCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+                freqCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+                freqCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
+            window.addEventListener('resize', resizeCanvas);
+            resizeCanvas();
+
+            function drawFrequencyBars(bars) {
+                const w = freqCanvas.clientWidth;
+                const h = freqCanvas.clientHeight;
+                freqCtx.clearRect(0, 0, w, h);
+
+                const count = bars.length;
+                const gap = 4;
+                const barW = (w - gap * (count - 1)) / count;
+
+                for (let i = 0; i < count; i++) {
+                    const val = Math.max(0.05, Math.min(1, bars[i]));
+                    const barH = val * h;
+                    const x = i * (barW + gap);
+                    const y = h - barH;
+                    const pct = ((i + 0.5) / count) * 100;
+                    const c = getColorInfoForPercent(pct);
+
+                    freqCtx.fillStyle = c.hex;
+                    freqCtx.shadowColor = c.glow;
+                    freqCtx.shadowBlur = 8;
+                    freqCtx.beginPath();
+                    freqCtx.roundRect(x, y, Math.max(3, barW), barH, 3);
+                    freqCtx.fill();
+                }
+                freqCtx.shadowBlur = 0;
+            }
+
+            function renderMeter(levelPct) {
+                const clamped = Math.max(0, Math.min(100, levelPct));
+                const roundedPct = Math.round(clamped);
+                // Stop at exact percentage boundary (20% = 4 segments, 40% = 8, 60% = 12, 80% = 16, 100% = 20)
+                const activeCount = Math.floor((roundedPct / 100) * TOTAL_SEGMENTS + 1e-6);
+
+                energyPercentEl.textContent = `${roundedPct}%`;
+
+                if (state === 'IDLE') {
+                    energyLabelEl.textContent = 'Ready';
+                    energyLabelEl.className = 'rounded-full bg-slate-700/40 px-3.5 py-1 text-sm font-extrabold uppercase tracking-wider text-slate-300 ring-1 ring-slate-600/50 sm:text-base';
+                } else {
+                    const c = getColorInfoForPercent(roundedPct);
+                    energyLabelEl.textContent = c.label;
+                    energyLabelEl.className = `rounded-full px-3.5 py-1 text-sm font-extrabold uppercase tracking-wider ring-1 sm:text-base ${c.badgeClass}`;
+                    meterNeedle.style.boxShadow = `0 0 18px ${c.hex}, 0 0 6px #ffffff`;
+                }
+
+                meterNeedle.style.left = `calc(${roundedPct}% - 3px)`;
+
+                for (let i = 0; i < TOTAL_SEGMENTS; i++) {
+                    const seg = segmentEls[i];
+                    if (i < activeCount) {
+                        seg.classList.add('active');
+                        seg.classList.remove('inactive');
+                        seg.style.boxShadow = `0 0 14px ${seg.dataset.colorGlow}`;
+                    } else {
+                        seg.classList.remove('active');
+                        seg.classList.add('inactive');
+                        seg.style.boxShadow = 'none';
+                    }
+                }
+            }
+
+            function easeOutCubic(t) {
+                return 1 - Math.pow(1 - t, 3);
+            }
+
+            // -----------------------------
+            // Animation Loop
+            // -----------------------------
+            function animate(now) {
+                demoTime += 0.045;
+
+                // Gather live audio or demo wave
+                if (isMicActive && analyser && dataArray) {
+                    analyser.getByteFrequencyData(dataArray);
+                    let sum = 0;
+                    for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+                    targetLiveLevel = Math.min(100, (sum / dataArray.length / 135) * 100 * sensitivity);
+
+                    const step = Math.floor(dataArray.length / NUM_FREQ_BARS);
+                    for (let b = 0; b < NUM_FREQ_BARS; b++) {
+                        let bSum = 0;
+                        for (let k = 0; k < step; k++) bSum += dataArray[b * step + k] || 0;
+                        const norm = (bSum / step / 255) * sensitivity;
+                        freqBars[b] = freqBars[b] * 0.65 + Math.min(1, norm) * 0.35;
+                    }
+                } else {
+                    const w1 = Math.sin(demoTime * 1.9) * 0.5 + 0.5;
+                    const w2 = Math.sin(demoTime * 4.4 + 1.1) * 0.5 + 0.5;
+                    const peak = Math.pow(Math.sin(demoTime * 0.85) * 0.5 + 0.5, 2.5);
+                    targetLiveLevel = Math.max(10, Math.min(100, (w1 * 0.4 + w2 * 0.35 + peak * 0.25) * 98 * (sensitivity / 1.8)));
+
+                    for (let b = 0; b < NUM_FREQ_BARS; b++) {
+                        const wave = Math.sin(demoTime * 3.0 + b * 0.45) * 0.5 + 0.5;
+                        const bias = state === 'LANDED' ? lockedTargetPercent / 100 : targetLiveLevel / 100;
+                        freqBars[b] = Math.max(0.06, Math.min(1, wave * bias * 1.15));
+                    }
+                }
+
+                if (state === 'RUNNING') {
+                    const elapsed = now - runStartTime;
+                    const remaining = Math.max(0, COUNTDOWN_DURATION_MS - elapsed);
+                    const pct = Math.min(100, (elapsed / COUNTDOWN_DURATION_MS) * 100);
+
+                    countdownBadgeEl.textContent = `${(remaining / 1000).toFixed(1)}s`;
+                    countdownBarEl.style.width = `${pct}%`;
+                    progressTextEl.textContent = `${Math.round(pct)}%`;
+
+                    currentLevel += (targetLiveLevel - currentLevel) * 0.25;
+
+                    if (elapsed >= COUNTDOWN_DURATION_MS) {
+                        state = 'LANDING';
+                        landingStartTime = now;
+                        landingStartLevel = currentLevel;
+                        countdownBadgeEl.textContent = '0.0s';
+                        meterStateTextEl.textContent = 'LOCKING...';
+                        meterStateTextEl.className = 'text-sm font-black uppercase text-red-400';
+                    }
+                } else if (state === 'LANDING') {
+                    const elapsed = now - landingStartTime;
+                    const progress = Math.min(1, elapsed / LANDING_DURATION_MS);
+                    const wobble = Math.sin(progress * Math.PI * 5) * (1 - progress) * 16;
+                    const eased = easeOutCubic(progress);
+
+                    currentLevel = landingStartLevel + (lockedTargetPercent - landingStartLevel) * eased + wobble;
+
+                    if (progress >= 1) {
+                        const cfg = ABCDE_TARGETS[activeLetter] || ABCDE_TARGETS.A;
+                        currentLevel = lockedTargetPercent;
+                        state = 'LANDED';
+                        meterHousing.classList.remove('animate-landed-red', 'animate-green-strobe');
+                        if (cfg.flashing) {
+                            meterHousing.classList.add('animate-green-strobe');
+                        } else {
+                            meterHousing.classList.add('animate-landed-red');
+                        }
+
+                        meterStateTextEl.textContent = `LANDED: ${cfg.label} (${lockedTargetPercent}%)`;
+                        meterStateTextEl.className = 'text-sm font-black uppercase text-red-400';
+
+                        resultCardEl.classList.add('border-red-500/70', 'bg-red-950/40');
+                        resultTextEl.textContent = `${lockedTargetPercent}% — ${cfg.label}`;
+                        resultTextEl.className = 'mt-2 text-4xl font-black uppercase tracking-wider text-red-500 sm:text-5xl drop-shadow-[0_0_12px_rgba(239,68,68,0.65)]';
+                        resultSubtextEl.textContent = `Letter ${activeLetter} target locked at ${lockedTargetPercent}% (${cfg.label}).`;
+
+                        btnStart.disabled = false;
+                        btnStart.classList.remove('opacity-50', 'cursor-not-allowed');
+
+                        playLandedChime();
+                        showToast(`Energy landed at ${lockedTargetPercent}% ${cfg.label}!`, '#ef4444');
+                    }
+                }
+
+                renderMeter(currentLevel);
+                drawFrequencyBars(freqBars);
+                requestAnimationFrame(animate);
+            }
+
+            // -----------------------------
+            // Event Listeners
+            // -----------------------------
+            abcdeButtons.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    selectLetterTarget(btn.dataset.letter, true);
+                });
+            });
+
+            btnStart.addEventListener('click', startSession);
+            btnReset.addEventListener('click', resetSession);
+
+            btnMicToggle.addEventListener('click', () => {
+                if (isMicActive) {
+                    enableDemoMode();
+                    showToast('Switched to Demo Mode', '#f59e0b');
+                } else {
+                    startMicrophone();
+                }
+            });
+
+            btnDemoToggle.addEventListener('click', () => {
+                enableDemoMode();
+                showToast('Demo Mode active', '#f59e0b');
+            });
+
+            sensitivitySlider.addEventListener('input', (e) => {
+                sensitivity = parseFloat(e.target.value);
+                sensitivityValueEl.textContent = `${sensitivity.toFixed(1)}x`;
+            });
+
+            // Initialize
+            selectLetterTarget('A', false);
+            renderMeter(0);
+            requestAnimationFrame(animate);
+        })();
+    </script>
+</body>
+</html>
